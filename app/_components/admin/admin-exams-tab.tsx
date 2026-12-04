@@ -18,6 +18,7 @@ import { stripHtml } from '@/app/_components/shared/rich-text-editor';
 import type { PoolQuestion } from '@/actions/admin/getQuestionPool';
 import { getSubjects, getGrades } from '@/actions/admin/manageSubjectsGrades';
 import { getExamDetail } from '@/actions/admin/getExamDetail';
+import type { QuestionTier } from '@/actions/admin/getQuestionPool';
 import { queryKeys } from '@/app/_lib/query-keys';
 import { formatDate } from '@/app/_lib/utils';
 import type { Exam, Subject, Grade } from '@/app/_lib/types';
@@ -150,7 +151,7 @@ function CreateExamDialog({ subjects, grades, onClose, onCreate }: {
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [newOnly, setNewOnly] = useState(false);
+  const [tierFilter, setTierFilter] = useState<QuestionTier | null>(null);
 
   const { data: poolData } = useQuery({
     queryKey: ['bank-pool', subjectId, gradeId],
@@ -158,7 +159,7 @@ function CreateExamDialog({ subjects, grades, onClose, onCreate }: {
     enabled: !!(subjectId && gradeId),
   });
   const pool: PoolQuestion[] = poolData ?? [];
-  const visiblePool = newOnly ? pool.filter(q => q.tier === 'unused') : pool;
+  const visiblePool = tierFilter ? pool.filter(q => q.tier === tierFilter) : pool;
 
   const toggle = (id: string) => setPicked(s => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
 
@@ -241,73 +242,70 @@ function CreateExamDialog({ subjects, grades, onClose, onCreate }: {
           </button>
         </div>
 
-        {/* Select All + New Only row */}
+        {/* Select All row */}
         {pool.length > 0 && (() => {
           const allSelected = visiblePool.length > 0 && visiblePool.every(q => picked.has(q.id));
           const someSelected = visiblePool.some(q => picked.has(q.id)) && !allSelected;
-          const newCount = pool.filter(q => q.tier === 'unused').length;
           return (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
-              <label style={{
-                flex: 1, display: 'flex', alignItems: 'center', gap: 10,
-                padding: '7px 10px',
-                background: 'var(--panel-2)', borderRadius: 8,
-                cursor: 'pointer', userSelect: 'none',
-                border: '1px solid var(--border-soft)',
-              }}>
-                <input
-                  type="checkbox"
-                  checked={allSelected}
-                  ref={el => { if (el) el.indeterminate = someSelected; }}
-                  onChange={() => setPicked(allSelected ? new Set() : new Set(visiblePool.map(q => q.id)))}
-                  style={{ flexShrink: 0 }}
-                />
-                <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-muted)' }}>
-                  {allSelected ? 'Deselect All' : 'Select All'}
-                </span>
-                <span style={{ fontSize: 11, color: 'var(--text-dim)', marginLeft: 2 }}>
-                  ({visiblePool.length} question{visiblePool.length !== 1 ? 's' : ''})
-                </span>
-              </label>
-              <label style={{
-                display: 'flex', alignItems: 'center', gap: 8,
-                padding: '7px 10px',
-                background: newOnly ? 'rgba(45,212,191,0.08)' : 'var(--panel-2)', borderRadius: 8,
-                cursor: 'pointer', userSelect: 'none',
-                border: `1px solid ${newOnly ? 'var(--green)' : 'var(--border-soft)'}`,
-                whiteSpace: 'nowrap',
-              }}>
-                <input
-                  type="checkbox"
-                  checked={newOnly}
-                  onChange={e => setNewOnly(e.target.checked)}
-                  style={{ flexShrink: 0 }}
-                />
-                <span style={{ fontSize: 12, fontWeight: 600, color: newOnly ? 'var(--green)' : 'var(--text-muted)' }}>New only</span>
-                <span style={{ fontSize: 11, color: 'var(--text-dim)' }}>({newCount})</span>
-              </label>
-            </div>
+            <label style={{
+              display: 'flex', alignItems: 'center', gap: 10,
+              padding: '7px 10px', marginBottom: 8,
+              background: 'var(--panel-2)', borderRadius: 8,
+              cursor: 'pointer', userSelect: 'none',
+              border: '1px solid var(--border-soft)',
+            }}>
+              <input
+                type="checkbox"
+                checked={allSelected}
+                ref={el => { if (el) el.indeterminate = someSelected; }}
+                onChange={() => setPicked(allSelected ? new Set() : new Set(visiblePool.map(q => q.id)))}
+                style={{ flexShrink: 0 }}
+              />
+              <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-muted)' }}>
+                {allSelected ? 'Deselect All' : 'Select All'}
+              </span>
+              <span style={{ fontSize: 11, color: 'var(--text-dim)', marginLeft: 2 }}>
+                ({visiblePool.length} question{visiblePool.length !== 1 ? 's' : ''})
+              </span>
+            </label>
           );
         })()}
 
-        {/* Legend */}
-        <div style={{ display: 'flex', gap: 12, marginBottom: 8 }}>
+        {/* Tier filters */}
+        <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
           {([
             { tier: 'unused', label: 'New', color: 'var(--green)' },
             { tier: 'incorrect', label: 'Needs Review', color: 'var(--amber)' },
             { tier: 'other', label: 'Used', color: 'var(--text-dim)' },
-          ] as const).map(({ tier, label, color }) => (
-            <div key={tier} style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11, color: 'var(--text-muted)' }}>
-              <span style={{ width: 7, height: 7, borderRadius: '50%', background: color, flexShrink: 0 }} />
-              {label}
-            </div>
-          ))}
+          ] as const).map(({ tier, label, color }) => {
+            const active = tierFilter === tier;
+            const count = pool.filter(q => q.tier === tier).length;
+            return (
+              <button
+                key={tier}
+                type="button"
+                onClick={() => setTierFilter(active ? null : tier)}
+                style={{
+                  display: 'flex', alignItems: 'center', gap: 6,
+                  padding: '5px 10px', borderRadius: 999,
+                  background: active ? `${color}22` : 'var(--panel-2)',
+                  border: `1px solid ${active ? color : 'var(--border-soft)'}`,
+                  color: active ? color : 'var(--text-muted)',
+                  fontSize: 11, fontWeight: 600, cursor: 'pointer',
+                }}
+              >
+                <span style={{ width: 7, height: 7, borderRadius: '50%', background: color, flexShrink: 0 }} />
+                {label}
+                <span style={{ color: active ? color : 'var(--text-dim)' }}>({count})</span>
+              </button>
+            );
+          })}
         </div>
 
         <div style={{ maxHeight: 260, overflowY: 'auto', border: '1px solid var(--border-soft)', borderRadius: 10, padding: 8, marginBottom: 14 }}>
           {visiblePool.length === 0 ? (
             <div style={{ padding: 24, textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>
-              {pool.length === 0 ? 'No questions in bank for this subject + grade.' : 'No new questions available.'}
+              {pool.length === 0 ? 'No questions in bank for this subject + grade.' : 'No questions match this filter.'}
             </div>
           ) : visiblePool.map(q => {
             const tierColor = q.tier === 'unused' ? 'var(--green)' : q.tier === 'incorrect' ? 'var(--amber)' : 'var(--text-dim)';
